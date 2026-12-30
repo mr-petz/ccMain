@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChestCounter</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #111827;
+            color: white;
+            margin: 0;
+            padding: 10px 15px;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        h1 {
+            color: #fbbf24;
+            font-size: clamp(22px, 3vw, 32px);
+            margin: 30px 0 5px 0;
+            flex-shrink: 0;
+        }
+        
+        body > p {
+            margin: 5px 0 12px 0;
+            flex-shrink: 0;
+        }
+
+        h2 {
+            font-size: clamp(17px, 2vw, 22px);
+        }
+
+        .zeitstempel {
+            left: clamp(10px, 2vw, 25px);
+            color: #9ca3af;
+            font-size: clamp(10px, 1.5vw, 13px);
+        }
+
+        .karte {
+            background: #1f2937;
+            padding: 12px;
+            border-radius: 12px;
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+        }
+        
+        .karte h2,
+        .karte #status,
+        .suche {
+            flex-shrink: 0;
+        }
+        
+        .tabellen-container {
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: auto;
+            border: 1px solid #374151;
+            border-radius: 8px;
+        }
+
+        .suche {
+            width: 100%;
+            max-width: 350px;
+            padding: 11px 13px;
+            margin-bottom: 15px;
+            border: 1px solid #4b5563;
+            border-radius: 8px;
+            background: #111827;
+            color: white;
+            font-size: 15px;
+        }
+
+        .suche:focus {
+            outline: 2px solid #fbbf24;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            background: #1f2937;
+            min-width: 280px;
+        }
+        
+        thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: #1f2937;
+        }
+
+        th, td {
+            padding: clamp(8px, 1.5vw, 12px);
+            border-bottom: 1px solid #374151;
+            text-align: left;
+            font-size: clamp(12px, 1.5vw, 15px);
+        }
+
+        th {
+            color: #fbbf24;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        th:hover {
+            color: white;
+        }
+
+        .sort-pfeil {
+            margin-left: 4px;
+            color: white;
+        }
+
+        .punkte-rot {
+            color: #f87171;
+            font-weight: bold;
+        }
+
+        .punkte-gruen {
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        .fehler {
+            color: #f87171;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 10px;
+            }
+
+            .karte {
+                padding: 10px;
+            }
+
+            th, td {
+                padding: 9px 6px;
+                font-size: 12px;
+            }
+
+            .suche {
+                max-width: 100%;
+            }
+        }
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+            flex-shrink: 0;
+        }
+        
+        .tab-button {
+            padding: 10px 18px;
+            border: 1px solid #4b5563;
+            border-radius: 8px;
+            background: #374151;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .tab-button.aktiv {
+            background: #fbbf24;
+            color: #111827;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>ChestCounter</h1>
+<p>
+    <div class="zeitstempel" id="zeitstempel">
+    Letzte Speicherung: Wird geladen ...
+    </div>
+</p>
+
+<div class="karte">
+    <div class="tabs">
+        <button
+            class="tab-button"
+            id="tab-gesamt"
+            onclick="wechselTab('gesamt')"
+        >
+            Gesamt
+        </button>
+    
+        <button
+            class="tab-button"
+            id="tab-woche"
+            onclick="wechselTab('woche')"
+        >
+            Vergangene Woche
+        </button>
+        <button
+            class="tab-button aktiv"
+            id="tab-aktuell"
+            onclick="wechselTab('aktuell')"
+        >
+            Aktuelle Woche
+        </button>
+    </div>
+    <input
+        type="text"
+        id="spielersuche"
+        class="suche"
+        placeholder="Spieler suchen ..."
+        oninput="zeigeSpieler()"
+    >
+
+    <p id="status">Daten werden geladen ...</p>
+
+    <div class="tabellen-container">
+        <table>
+            <thead>
+                <tr>
+                    <th onclick="sortiere('name')">
+                        Player <span class="sort-pfeil" id="pfeil-name"></span>
+                    </th>
+                    <th onclick="sortiere('anzahl')">
+                        Chests <span class="sort-pfeil" id="pfeil-anzahl"></span>
+                    </th>
+                    <th onclick="sortiere('punkte')">
+                        Total Points <span class="sort-pfeil" id="pfeil-punkte">▼</span>
+                    </th>
+                </tr>
+            </thead>
+            <tbody id="truhen"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://zggxmyunajwpbvzpbuek.supabase.co";
+const SUPABASE_KEY = "sb_publishable_1sMTPXODS5ITDE1v4c97MQ_DOut9fQD";
+
+const supabaseClient = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+let sortSpalte = "punkte";
+let sortRichtung = "desc";
+let alleTruhen = [];
+let aktiverTab = "gesamt";
+let spielerDaten = [];
+
+function wechselTab(tab) {
+    aktiverTab = tab;
+
+    document.getElementById("tab-gesamt").classList.toggle(
+        "aktiv",
+        tab === "gesamt"
+    );
+
+    document.getElementById("tab-woche").classList.toggle(
+        "aktiv",
+        tab === "woche"
+    );
+
+    document.getElementById("tab-aktuell").classList.toggle(
+        "aktiv",
+        tab === "aktuell"
+    );
+
+    baueSpielerUebersicht();
+}
+
+function baueSpielerUebersicht() {
+    let gefilterteTruhen = alleTruhen;
+
+    if (aktiverTab === "woche" || aktiverTab === "aktuell") {
+        const { start, ende } = wochenGrenzen();
+        console.log("Wochenbeginn:", start.toISOString());
+        console.log("Wochenende:", ende.toISOString());
+        console.log("Erster Datensatz:", alleTruhen[0]?.recorded_at);
+        console.log("Geladene Datensätze:", alleTruhen.length);
+        console.log("Ältester Datensatz:", alleTruhen[alleTruhen.length - 1]?.recorded_at);
+        gefilterteTruhen = alleTruhen.filter(truhe => {
+            const zeit = new Date(truhe.recorded_at);
+    
+            if (aktiverTab === "woche") {
+                return zeit >= start && zeit < ende;
+            }
+    
+            return zeit >= ende;
+        });
+    }
+
+    const spielerUebersicht = {};
+
+    gefilterteTruhen.forEach(truhe => {
+        const name = truhe.players_FFC?.player_name || "Unbekannt";
+
+        if (!spielerUebersicht[name]) {
+            spielerUebersicht[name] = {
+                name: name,
+                anzahl: 0,
+                punkte: 0
+            };
+        }
+
+        spielerUebersicht[name].anzahl += 1;
+        spielerUebersicht[name].punkte += Number(truhe.points) || 0;
+    });
+
+    spielerDaten = Object.values(spielerUebersicht);
+    zeigeSpieler();
+
+    if (spielerDaten.length === 0) {
+        document.getElementById("status").textContent =
+            "Für diesen Zeitraum wurden keine Truhen gefunden";
+    }
+}
+
+function wochenGrenzen() {
+    const jetzt = new Date();
+
+    // Wochenwechsel: Sonntag um 17:00 UTC
+    // Das entspricht 18:00 Uhr im Winter und 19:00 Uhr im Sommer.
+    const grenzeHeute = new Date(Date.UTC(
+        jetzt.getUTCFullYear(),
+        jetzt.getUTCMonth(),
+        jetzt.getUTCDate(),
+        17, 0, 0, 0
+    ));
+
+    const letzteGrenze = new Date(grenzeHeute);
+    letzteGrenze.setUTCDate(
+        letzteGrenze.getUTCDate() - jetzt.getUTCDay()
+    );
+
+    if (jetzt < letzteGrenze) {
+        letzteGrenze.setUTCDate(letzteGrenze.getUTCDate() - 7);
+    }
+
+    const vorherigeGrenze = new Date(letzteGrenze);
+    vorherigeGrenze.setUTCDate(vorherigeGrenze.getUTCDate() - 7);
+
+    return {
+        start: vorherigeGrenze,
+        ende: letzteGrenze
+    };
+}
+
+function sortiere(spalte) {
+    if (sortSpalte === spalte) {
+        sortRichtung = sortRichtung === "asc" ? "desc" : "asc";
+    } else {
+        sortSpalte = spalte;
+        sortRichtung = "asc";
+    }
+
+    zeigeSpieler();
+}
+
+function zeigeSpieler() {
+    const tabelle = document.getElementById("truhen");
+    const suchtext = document.getElementById("spielersuche")
+        .value.trim().toLowerCase();
+
+    tabelle.innerHTML = "";
+
+    const gefilterteDaten = spielerDaten.filter(spieler =>
+        spieler.name.toLowerCase().includes(suchtext)
+    );
+
+    const sortierteDaten = [...gefilterteDaten].sort((a, b) => {
+        let vergleich;
+
+        if (sortSpalte === "name") {
+            vergleich = a.name.localeCompare(b.name, "de");
+        } else {
+            vergleich = a[sortSpalte] - b[sortSpalte];
+        }
+
+        return sortRichtung === "asc" ? vergleich : -vergleich;
+    });
+
+    sortierteDaten.forEach(spieler => {
+        const zeile = document.createElement("tr");
+
+        const spielerZelle = document.createElement("td");
+        spielerZelle.textContent = spieler.name;
+        zeile.appendChild(spielerZelle);
+
+        const anzahlZelle = document.createElement("td");
+        anzahlZelle.textContent = spieler.anzahl;
+        zeile.appendChild(anzahlZelle);
+
+        const punkteZelle = document.createElement("td");
+        punkteZelle.textContent =
+            spieler.punkte.toLocaleString("de-DE");
+
+        punkteZelle.className =
+            spieler.punkte < 5000
+                ? "punkte-rot"
+                : "punkte-gruen";
+
+        zeile.appendChild(punkteZelle);
+        tabelle.appendChild(zeile);
+    });
+
+    ["name", "anzahl", "punkte"].forEach(spalte => {
+        document.getElementById("pfeil-" + spalte).textContent =
+            sortSpalte === spalte
+                ? (sortRichtung === "asc" ? "▲" : "▼")
+                : "";
+    });
+
+    document.getElementById("status").textContent =
+        gefilterteDaten.length + " von " +
+        spielerDaten.length + " Spielern angezeigt";
+}
+
+async function ladeTruhen() {
+    const status = document.getElementById("status");
+    const zeitstempel = document.getElementById("zeitstempel");
+
+    const { data, error } = await supabaseClient
+        .from("chest_records_FFC")
+        .select(`
+            id,
+            chest_type,
+            source,
+            points,
+            recorded_at,
+            players_FFC (
+                player_name
+            )
+        `)
+        .order("recorded_at", { ascending: false }).range(0, 9999);
+
+    if (error) {
+        status.textContent = "Fehler: " + error.message;
+        status.className = "fehler";
+        return;
+    }
+
+    if (data.length > 0 && data[0].recorded_at) {
+        const datum = new Date(data[0].recorded_at);
+
+        zeitstempel.textContent =
+            "Letzte Speicherung: " +
+            datum.toLocaleString("de-DE");
+    } else {
+        zeitstempel.textContent = "Noch keine Speicherung";
+    }
+
+    const spielerUebersicht = {};
+
+    data.forEach(truhe => {
+        const name = truhe.players?.player_name || "Unbekannt";
+
+        if (!spielerUebersicht[name]) {
+            spielerUebersicht[name] = {
+                name: name,
+                anzahl: 0,
+                punkte: 0
+            };
+        }
+
+        spielerUebersicht[name].anzahl += 1;
+        spielerUebersicht[name].punkte += Number(truhe.points) || 0;
+    });
+
+    alleTruhen = data;
+    console.log("Tatsächlich geladene Datensätze:", data.length);
+    baueSpielerUebersicht();
+}
+
+ladeTruhen();
+
+setInterval(ladeTruhen, 30000);
+</script>
+
+</body>
+</html>
