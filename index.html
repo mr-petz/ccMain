@@ -182,6 +182,62 @@
             color: #111827;
             font-weight: bold;
         }
+        .modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.75);
+            justify-content: center;
+            align-items: center;
+            padding: 15px;
+        }
+        
+        .modal.aktiv {
+            display: flex;
+        }
+        
+        .modal-inhalt {
+            background: #1f2937;
+            border: 1px solid #4b5563;
+            border-radius: 12px;
+            padding: 20px;
+            width: 100%;
+            max-width: 450px;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        
+        .modal-kopf {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .modal-schliessen {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 28px;
+            cursor: pointer;
+        }
+        
+        .spieler-name {
+            cursor: pointer;
+            color: #fbbf24;
+        }
+        
+        .spieler-name:hover {
+            text-decoration: underline;
+        }
+        
+        .modal-gesamt {
+            margin-top: 15px;
+            padding-top: 12px;
+            border-top: 1px solid #4b5563;
+            font-weight: bold;
+            color: #fbbf24;
+        }
     </style>
 </head>
 
@@ -248,7 +304,35 @@
         </table>
     </div>
 </div>
+<div class="modal" id="spieler-modal"
+     onclick="schliesseSpielerPopup()">
 
+    <div class="modal-inhalt"
+         onclick="event.stopPropagation()">
+
+        <div class="modal-kopf">
+            <h2 id="modal-spieler-name">Spieler</h2>
+
+            <button class="modal-schliessen"
+                    onclick="schliesseSpielerPopup()">
+                ×
+            </button>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Quelle</th>
+                    <th>Anzahl</th>
+                </tr>
+            </thead>
+            <tbody id="modal-truhen"></tbody>
+        </table>
+
+        <div class="modal-gesamt" id="modal-gesamt"></div>
+
+    </div>
+</div>
 <script>
 const SUPABASE_URL = "https://zggxmyunajwpbvzpbuek.supabase.co";
 const SUPABASE_KEY = "sb_publishable_1sMTPXODS5ITDE1v4c97MQ_DOut9fQD";
@@ -401,6 +485,12 @@ function zeigeSpieler() {
 
         const spielerZelle = document.createElement("td");
         spielerZelle.textContent = spieler.name;
+        spielerZelle.className = "spieler-name";
+        
+        spielerZelle.addEventListener("click", () => {
+            zeigeSpielerTruhen(spieler.name);
+        });
+        
         zeile.appendChild(spielerZelle);
 
         const anzahlZelle = document.createElement("td");
@@ -430,6 +520,56 @@ function zeigeSpieler() {
     document.getElementById("status").textContent =
         gefilterteDaten.length + " von " +
         spielerDaten.length + " Spielern angezeigt";
+}
+
+function zeigeSpielerTruhen(spielerName) {
+
+    const spielerTruhen = alleTruhen.filter(truhe =>
+        truhe.players_FFC?.player_name === spielerName
+    );
+
+    const gruppen = {};
+
+    spielerTruhen.forEach(truhe => {
+        const quelle = truhe.source || truhe.chest_type || "Unbekannt";
+
+        gruppen[quelle] = (gruppen[quelle] || 0) + 1;
+    });
+
+    const sortierteGruppen = Object.entries(gruppen)
+        .sort((a, b) => b[1] - a[1]);
+
+    document.getElementById("modal-spieler-name").textContent =
+        spielerName;
+
+    const tbody = document.getElementById("modal-truhen");
+    tbody.innerHTML = "";
+
+    sortierteGruppen.forEach(([quelle, anzahl]) => {
+
+        const zeile = document.createElement("tr");
+
+        const quelleZelle = document.createElement("td");
+        quelleZelle.textContent = quelle;
+
+        const anzahlZelle = document.createElement("td");
+        anzahlZelle.textContent = anzahl;
+
+        zeile.appendChild(quelleZelle);
+        zeile.appendChild(anzahlZelle);
+
+        tbody.appendChild(zeile);
+    });
+
+    document.getElementById("modal-gesamt").textContent =
+        "Gesamt: " + spielerTruhen.length + " Truhen";
+
+    document.getElementById("spieler-modal").classList.add("aktiv");
+}
+
+
+function schliesseSpielerPopup() {
+    document.getElementById("spieler-modal").classList.remove("aktiv");
 }
 
 async function ladeTruhen() {
