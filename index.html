@@ -531,7 +531,13 @@ function zeigeSpielerTruhen(spielerName) {
     const gruppen = {};
 
     spielerTruhen.forEach(truhe => {
-        const quelle = truhe.source || truhe.chest_type || "Unbekannt";
+
+        let quelle = truhe.source || truhe.chest_type || "Unbekannt";
+        
+        // OCR-Abweichung vereinheitlichen
+        if (/^Level\s+35\s+epic\s+Cryp(t)?$/i.test(quelle.trim())) {
+            quelle = "Level 35 epic Crypt";
+        }
 
         gruppen[quelle] = (gruppen[quelle] || 0) + 1;
     });
