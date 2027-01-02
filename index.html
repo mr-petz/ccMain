@@ -182,6 +182,665 @@
             color: #111827;
             font-weight: bold;
         }
+
+
+        .spieler-name {
+            color: #ffffff;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .spieler-name:hover .spieler-name-text {
+            text-decoration: underline;
+        }
+
+        .spieler-pfeil {
+            display: inline-block;
+            margin-left: 6px;
+            color: #9ca3af;
+            font-size: 0.9em;
+            transition: transform 0.15s ease, color 0.15s ease;
+        }
+
+        .spieler-name:hover .spieler-pfeil {
+            color: #fbbf24;
+            transform: translate(2px, -2px);
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.75);
+            justify-content: center;
+            align-items: center;
+            padding: 15px;
+        }
+
+        .modal.aktiv {
+            display: flex;
+        }
+
+        .modal-inhalt {
+            background: #1f2937;
+            border: 1px solid #4b5563;
+            border-radius: 12px;
+            padding: 20px;
+            width: 100%;
+            max-width: 480px;
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+
+        .modal-kopf {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .modal-kopf h2 {
+            overflow-wrap: anywhere;
+        }
+
+        .modal-schliessen {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 28px;
+            cursor: pointer;
+        }
+
+        .modal-gesamt {
+            margin-top: 15px;
+            padding-top: 12px;
+            border-top: 1px solid #4b5563;
+            font-weight: bold;
+            color: #fbbf24;
+        }
+
+    </style>
+</head>
+
+<body>
+
+<h1>ChestCounter</h1>
+<div class="zeitstempel" id="zeitstempel">
+    Loading last save ...
+</div>
+
+<div class="karte">
+    <div class="tabs">
+        <button
+            class="tab-button"
+            id="tab-gesamt"
+            onclick="wechselTab('gesamt')"
+        >
+            Total
+        </button>
+    
+        <button
+            class="tab-button"
+            id="tab-woche"
+            onclick="wechselTab('woche')"
+        >
+            Previous week
+        </button>
+        <button
+            class="tab-button aktiv"
+            id="tab-aktuell"
+            onclick="wechselTab('aktuell')"
+        >
+            Current week
+        </button>
+    </div>
+    <input
+        type="text"
+        id="spielersuche"
+        class="suche"
+        placeholder="Search players ..."
+        oninput="zeigeSpieler()"
+    >
+
+    <p id="status">Loading data ...</p>
+
+    <div class="tabellen-container">
+        <table>
+            <thead>
+                <tr>
+                    <th onclick="sortiere('name')">
+                        Player <span class="sort-pfeil" id="pfeil-name"></span>
+                    </th>
+                    <th onclick="sortiere('anzahl')">
+                        Chests <span class="sort-pfeil" id="pfeil-anzahl"></span>
+                    </th>
+                    <th onclick="sortiere('punkte')">
+                        Total Points <span class="sort-pfeil" id="pfeil-punkte">▼</span>
+                    </th>
+                </tr>
+            </thead>
+            <tbody id="truhen"></tbody>
+        </table>
+    </div>
+</div>
+
+
+<div class="modal" id="spieler-modal" onclick="schliesseSpielerPopup()">
+    <div class="modal-inhalt" onclick="event.stopPropagation()">
+        <div class="modal-kopf">
+            <h2 id="modal-spieler-name"></h2>
+            <button class="modal-schliessen" type="button"
+                    aria-label="Close" onclick="schliesseSpielerPopup()">×</button>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th id="modal-quelle-kopf">Source</th>
+                    <th id="modal-anzahl-kopf">Count</th>
+                </tr>
+            </thead>
+            <tbody id="modal-truhen"></tbody>
+        </table>
+        <div class="modal-gesamt" id="modal-gesamt"></div>
+    </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://zggxmyunajwpbvzpbuek.supabase.co";
+const SUPABASE_KEY = "sb_publishable_1sMTPXODS5ITDE1v4c97MQ_DOut9fQD";
+
+const supabaseClient = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+// Browser language: German and French are supported; English is the fallback.
+const browserSprache = (navigator.language || "en").toLowerCase();
+const sprache = browserSprache.startsWith("de") ? "de"
+    : browserSprache.startsWith("fr") ? "fr"
+    : "en";
+const locale = sprache === "de" ? "de-DE" : sprache === "fr" ? "fr-FR" : "en-US";
+document.documentElement.lang = sprache;
+
+const texte = {
+    de: { clickPlayer: "Klicken, um die Truhenübersicht zu öffnen" },
+    en: { clickPlayer: "Click to open chest overview" },
+    fr: { clickPlayer: "Cliquer pour voir les coffres" },
+    en: {
+        lastSaveLoading: "Loading last save ...",
+        lastSave: "Last saved: ",
+        noSave: "No data saved yet",
+        total: "Total",
+        previousWeek: "Previous week",
+        currentWeek: "Current week",
+        search: "Search players ...",
+        loading: "Loading data ...",
+        noChests: "No chests found for this period",
+        player: "Player",
+        chests: "Chests",
+        points: "Total Points",
+        source: "Source",
+        count: "Count",
+        totalChests: "Total: {count} chests",
+        playersShown: "{shown} of {total} players shown",
+        error: "Error: "
+    },
+    de: {
+        lastSaveLoading: "Letzte Speicherung: Wird geladen ...",
+        lastSave: "Letzte Speicherung: ",
+        noSave: "Noch keine Speicherung",
+        total: "Gesamt",
+        previousWeek: "Vergangene Woche",
+        currentWeek: "Aktuelle Woche",
+        search: "Spieler suchen ...",
+        loading: "Daten werden geladen ...",
+        noChests: "Für diesen Zeitraum wurden keine Truhen gefunden",
+        player: "Spieler",
+        chests: "Truhen",
+        points: "Gesamtpunkte",
+        source: "Quelle",
+        count: "Anzahl",
+        totalChests: "Gesamt: {count} Truhen",
+        playersShown: "{shown} von {total} Spielern angezeigt",
+        error: "Fehler: "
+    },
+    fr: {
+        lastSaveLoading: "Chargement de la dernière sauvegarde ...",
+        lastSave: "Dernière sauvegarde : ",
+        noSave: "Aucune donnée enregistrée",
+        total: "Total",
+        previousWeek: "Semaine précédente",
+        currentWeek: "Semaine actuelle",
+        search: "Rechercher un joueur ...",
+        loading: "Chargement des données ...",
+        noChests: "Aucun coffre trouvé pour cette période",
+        player: "Joueur",
+        chests: "Coffres",
+        points: "Points totaux",
+        source: "Source",
+        count: "Nombre",
+        totalChests: "Total : {count} coffres",
+        playersShown: "{shown} joueur(s) affiché(s) sur {total}",
+        error: "Erreur : "
+    }
+};
+
+function t(cle, werte = {}) {
+    let text = texte[sprache][cle] || texte.en[cle] || cle;
+    for (const [key, value] of Object.entries(werte)) {
+        text = text.replace(`{${key}}`, value);
+    }
+    return text;
+}
+
+// Initial text labels follow the detected browser language.
+document.getElementById("zeitstempel").textContent = t("lastSaveLoading");
+document.getElementById("tab-gesamt").textContent = t("total");
+document.getElementById("tab-woche").textContent = t("previousWeek");
+document.getElementById("tab-aktuell").textContent = t("currentWeek");
+document.getElementById("spielersuche").placeholder = t("search");
+document.getElementById("status").textContent = t("loading");
+document.querySelector('#truhen').closest('table').querySelectorAll('thead th')[0].childNodes[0].textContent = t("player") + " ";
+document.querySelector('#truhen').closest('table').querySelectorAll('thead th')[1].childNodes[0].textContent = t("chests") + " ";
+document.querySelector('#truhen').closest('table').querySelectorAll('thead th')[2].childNodes[0].textContent = t("points") + " ";
+document.getElementById("modal-quelle-kopf").textContent = t("source");
+document.getElementById("modal-anzahl-kopf").textContent = t("count");
+document.querySelector(".modal-schliessen").setAttribute("aria-label", sprache === "de" ? "Schließen" : sprache === "fr" ? "Fermer" : "Close");
+
+let sortSpalte = "punkte";
+let sortRichtung = "desc";
+let alleTruhen = [];
+let aktiverTab = "gesamt";
+let spielerDaten = [];
+
+function wechselTab(tab) {
+    aktiverTab = tab;
+    document.getElementById("tab-gesamt").classList.toggle("aktiv", tab === "gesamt");
+    document.getElementById("tab-woche").classList.toggle("aktiv", tab === "woche");
+    document.getElementById("tab-aktuell").classList.toggle("aktiv", tab === "aktuell");
+    baueSpielerUebersicht();
+}
+
+function baueSpielerUebersicht() {
+    let gefilterteTruhen = alleTruhen;
+
+    if (aktiverTab === "woche" || aktiverTab === "aktuell") {
+        const { start, ende } = wochenGrenzen();
+        gefilterteTruhen = alleTruhen.filter(truhe => {
+            const zeit = new Date(truhe.recorded_at);
+            if (aktiverTab === "woche") return zeit >= start && zeit < ende;
+            return zeit >= ende;
+        });
+    }
+
+    const spielerUebersicht = {};
+    gefilterteTruhen.forEach(truhe => {
+        const name = truhe.players_FFC?.player_name || "Unknown";
+        if (!spielerUebersicht[name]) {
+            spielerUebersicht[name] = { name, anzahl: 0, punkte: 0 };
+        }
+        spielerUebersicht[name].anzahl += 1;
+        spielerUebersicht[name].punkte += Number(truhe.points) || 0;
+    });
+
+    spielerDaten = Object.values(spielerUebersicht);
+    zeigeSpieler();
+    if (spielerDaten.length === 0) {
+        document.getElementById("status").textContent = t("noChests");
+    }
+}
+
+function wochenGrenzen() {
+    const jetzt = new Date();
+    // Week boundary: Sunday at 17:00 UTC.
+    const grenzeHeute = new Date(Date.UTC(
+        jetzt.getUTCFullYear(), jetzt.getUTCMonth(), jetzt.getUTCDate(), 17, 0, 0, 0
+    ));
+    const letzteGrenze = new Date(grenzeHeute);
+    letzteGrenze.setUTCDate(letzteGrenze.getUTCDate() - jetzt.getUTCDay());
+    if (jetzt < letzteGrenze) letzteGrenze.setUTCDate(letzteGrenze.getUTCDate() - 7);
+    const vorherigeGrenze = new Date(letzteGrenze);
+    vorherigeGrenze.setUTCDate(vorherigeGrenze.getUTCDate() - 7);
+    return { start: vorherigeGrenze, ende: letzteGrenze };
+}
+
+function sortiere(spalte) {
+    if (sortSpalte === spalte) {
+        sortRichtung = sortRichtung === "asc" ? "desc" : "asc";
+    } else {
+        sortSpalte = spalte;
+        sortRichtung = "asc";
+    }
+    zeigeSpieler();
+}
+
+function zeigeSpieler() {
+    const tabelle = document.getElementById("truhen");
+    const suchtext = document.getElementById("spielersuche").value.trim().toLowerCase();
+    tabelle.innerHTML = "";
+
+    const gefilterteDaten = spielerDaten.filter(spieler =>
+        spieler.name.toLowerCase().includes(suchtext)
+    );
+    const sortierteDaten = [...gefilterteDaten].sort((a, b) => {
+        let vergleich;
+        if (sortSpalte === "name") vergleich = a.name.localeCompare(b.name, locale);
+        else vergleich = a[sortSpalte] - b[sortSpalte];
+        return sortRichtung === "asc" ? vergleich : -vergleich;
+    });
+
+    sortierteDaten.forEach(spieler => {
+        const zeile = document.createElement("tr");
+        const spielerZelle = document.createElement("td");
+        spielerZelle.className = "spieler-name";
+        spielerZelle.title = t("clickPlayer");
+
+        const nameText = document.createElement("span");
+        nameText.className = "spieler-name-text";
+        nameText.textContent = spieler.name;
+
+        const pfeil = document.createElement("span");
+        pfeil.className = "spieler-pfeil";
+        pfeil.textContent = "↗";
+        pfeil.setAttribute("aria-hidden", "true");
+
+        spielerZelle.appendChild(nameText);
+        spielerZelle.appendChild(pfeil);
+        spielerZelle.addEventListener("click", () => zeigeSpielerTruhen(spieler.name));
+        zeile.appendChild(spielerZelle);
+
+        const anzahlZelle = document.createElement("td");
+        anzahlZelle.textContent = spieler.anzahl;
+        zeile.appendChild(anzahlZelle);
+
+        const punkteZelle = document.createElement("td");
+        punkteZelle.textContent = spieler.punkte.toLocaleString(locale);
+        punkteZelle.className = spieler.punkte < 250000 ? "punkte-rot" : "punkte-gruen";
+        zeile.appendChild(punkteZelle);
+        tabelle.appendChild(zeile);
+    });
+
+    ["name", "anzahl", "punkte"].forEach(spalte => {
+        document.getElementById("pfeil-" + spalte).textContent =
+            sortSpalte === spalte ? (sortRichtung === "asc" ? "▲" : "▼") : "";
+    });
+    document.getElementById("status").textContent = t("playersShown", {
+        shown: gefilterteDaten.length,
+        total: spielerDaten.length
+    });
+}
+
+function normalisiereQuelle(quelle) {
+    const sauber = (quelle || "Unknown").trim();
+    // Merge the OCR variants "Crypt" and "Cryp" for this source.
+    if (/^Level\s+35\s+epic\s+Cryp(t)?$/i.test(sauber)) {
+        return "Level 35 epic Crypt";
+    }
+    return sauber;
+}
+
+function zeigeSpielerTruhen(spielerName) {
+    // Use all loaded records, regardless of the currently selected week tab.
+    const spielerTruhen = alleTruhen.filter(truhe =>
+        truhe.players_FFC?.player_name === spielerName
+    );
+    const gruppen = {};
+
+    spielerTruhen.forEach(truhe => {
+        const quelle = normalisiereQuelle(truhe.source || truhe.chest_type || "Unknown");
+        gruppen[quelle] = (gruppen[quelle] || 0) + 1;
+    });
+
+    const sortierteGruppen = Object.entries(gruppen).sort((a, b) => b[1] - a[1]);
+    document.getElementById("modal-spieler-name").textContent = spielerName;
+    const tbody = document.getElementById("modal-truhen");
+    tbody.innerHTML = "";
+
+    sortierteGruppen.forEach(([quelle, anzahl]) => {
+        const zeile = document.createElement("tr");
+        const quelleZelle = document.createElement("td");
+        quelleZelle.textContent = quelle;
+        const anzahlZelle = document.createElement("td");
+        anzahlZelle.textContent = anzahl;
+        zeile.appendChild(quelleZelle);
+        zeile.appendChild(anzahlZelle);
+        tbody.appendChild(zeile);
+    });
+
+    document.getElementById("modal-gesamt").textContent =
+        t("totalChests", { count: spielerTruhen.length });
+    document.getElementById("spieler-modal").classList.add("aktiv");
+}
+
+function schliesseSpielerPopup() {
+    document.getElementById("spieler-modal").classList.remove("aktiv");
+}
+
+async function ladeTruhen() {
+    const status = document.getElementById("status");
+    const zeitstempel = document.getElementById("zeitstempel");
+    const { data, error } = await supabaseClient
+        .from("chest_records_FFC")
+        .select(`
+            id,
+            chest_type,
+            source,
+            points,
+            recorded_at,
+            players_FFC (
+                player_name
+            )
+        `)
+        .order("recorded_at", { ascending: false }).range(0, 9999);
+
+    if (error) {
+        status.textContent = t("error") + error.message;
+        status.className = "fehler";
+        return;
+    }
+
+    if (data.length > 0 && data[0].recorded_at) {
+        const datum = new Date(data[0].recorded_at);
+        zeitstempel.textContent = t("lastSave") + datum.toLocaleString(locale);
+    } else {
+        zeitstempel.textContent = t("noSave");
+    }
+
+    alleTruhen = data;
+    console.log("Loaded records:", data.length);
+    baueSpielerUebersicht();
+}
+
+ladeTruhen();
+setInterval(ladeTruhen, 30000);
+</script>
+
+</body>
+</html><!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChestCounter</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #111827;
+            color: white;
+            margin: 0;
+            padding: 10px 15px;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        h1 {
+            color: #fbbf24;
+            font-size: clamp(22px, 3vw, 32px);
+            margin: 30px 0 5px 0;
+            flex-shrink: 0;
+        }
+        
+        body > p {
+            margin: 5px 0 12px 0;
+            flex-shrink: 0;
+        }
+
+        h2 {
+            font-size: clamp(17px, 2vw, 22px);
+        }
+
+        .zeitstempel {
+            left: clamp(10px, 2vw, 25px);
+            color: #9ca3af;
+            font-size: clamp(10px, 1.5vw, 13px);
+        }
+
+        .karte {
+            background: #1f2937;
+            padding: 12px;
+            border-radius: 12px;
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            margin: 0;
+        }
+        
+        .karte h2,
+        .karte #status,
+        .suche {
+            flex-shrink: 0;
+        }
+        
+        .tabellen-container {
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: auto;
+            border: 1px solid #374151;
+            border-radius: 8px;
+        }
+
+        .suche {
+            width: 100%;
+            max-width: 350px;
+            padding: 11px 13px;
+            margin-bottom: 15px;
+            border: 1px solid #4b5563;
+            border-radius: 8px;
+            background: #111827;
+            color: white;
+            font-size: 15px;
+        }
+
+        .suche:focus {
+            outline: 2px solid #fbbf24;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            background: #1f2937;
+            min-width: 280px;
+        }
+        
+        thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: #1f2937;
+        }
+
+        th, td {
+            padding: clamp(8px, 1.5vw, 12px);
+            border-bottom: 1px solid #374151;
+            text-align: left;
+            font-size: clamp(12px, 1.5vw, 15px);
+        }
+
+        th {
+            color: #fbbf24;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        th:hover {
+            color: white;
+        }
+
+        .sort-pfeil {
+            margin-left: 4px;
+            color: white;
+        }
+
+        .punkte-rot {
+            color: #f87171;
+            font-weight: bold;
+        }
+
+        .punkte-gruen {
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        .fehler {
+            color: #f87171;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 10px;
+            }
+
+            .karte {
+                padding: 10px;
+            }
+
+            th, td {
+                padding: 9px 6px;
+                font-size: 12px;
+            }
+
+            .suche {
+                max-width: 100%;
+            }
+        }
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+            flex-shrink: 0;
+        }
+        
+        .tab-button {
+            padding: 10px 18px;
+            border: 1px solid #4b5563;
+            border-radius: 8px;
+            background: #374151;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        
+        .tab-button.aktiv {
+            background: #fbbf24;
+            color: #111827;
+            font-weight: bold;
+        }
         .modal {
             display: none;
             position: fixed;
